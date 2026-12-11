@@ -62,7 +62,12 @@ descriptor.AddIndexesForAllCollections(i => i + 1);
 var accessor = new DefaultTemplateValueAccessor(descriptor);
 //var engine = new EpplusExcelTemplateEngine(accessor);
 
-new OpenXmlExcelTemplateEngine(accessor, accessor.TemplateValidator).Render("Template.xlsx", "result.xlsx");
+ReportBuilderDemo.Run();
+
+if (File.Exists("Template.xlsx"))
+{
+    new OpenXmlExcelTemplateEngine(accessor, accessor.TemplateValidator).Render("Template.xlsx", "result.xlsx");
+}
 
 //Console.WriteLine("Hello, World!");
 //Console.WriteLine("Hello, World!");
