@@ -129,7 +129,7 @@ namespace TemplateProcessor.Excel
                                     foreach (var template in templates.Where(templatePathToCollectionMap.ContainsKey))
                                     {
                                         var collection = templatePathToCollectionMap[template];
-                                        if (collection == null || collection.Count < 1) 
+                                        if (collection == null || i >= collection.Count)
                                         {
                                             replaceText = replaceText.Replace(template, string.Empty);
                                             continue;
