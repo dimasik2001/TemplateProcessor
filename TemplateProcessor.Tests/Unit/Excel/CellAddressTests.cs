@@ -1,6 +1,6 @@
 using TemplateProcessor.Excel;
 
-namespace TemplateProcessor.Tests;
+namespace TemplateProcessor.Tests.Unit.Excel;
 
 public class CellAddressTests
 {

@@ -4,8 +4,9 @@ using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Spreadsheet;
 using TemplateProcessor.Excel;
 using Xl = DocumentFormat.OpenXml.Spreadsheet;
+using TemplateProcessor.Tests.Helpers;
 
-namespace TemplateProcessor.Tests;
+namespace TemplateProcessor.Tests.Unit.Excel;
 
 public class ExcelCellContentTests
 {

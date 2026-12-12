@@ -1,6 +1,6 @@
 using TemplateProcessor.Core.TemplateStructureModels;
 
-namespace TemplateProcessor.Tests;
+namespace TemplateProcessor.Tests.Unit.Core;
 
 public class TemplateDescriptorTests
 {

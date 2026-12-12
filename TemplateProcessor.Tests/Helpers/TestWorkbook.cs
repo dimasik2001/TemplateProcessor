@@ -2,7 +2,7 @@ using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Spreadsheet;
 
-namespace TemplateProcessor.Tests;
+namespace TemplateProcessor.Tests.Helpers;
 
 internal sealed class TestWorkbook
 {

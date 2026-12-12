@@ -2,8 +2,9 @@ using System.Globalization;
 using TemplateProcessor.Core.Processor;
 using TemplateProcessor.Core.TemplateStructureModels;
 using TemplateProcessor.Excel;
+using TemplateProcessor.Tests.Helpers;
 
-namespace TemplateProcessor.Tests;
+namespace TemplateProcessor.Tests.Integration;
 
 public class TemplateEngineTests
 {

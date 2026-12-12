@@ -1,7 +1,8 @@
 using System.Globalization;
 using TemplateProcessor.Excel;
+using TemplateProcessor.Tests.Helpers;
 
-namespace TemplateProcessor.Tests;
+namespace TemplateProcessor.Tests.Integration;
 
 public class ReportBuilderTests
 {

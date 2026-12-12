@@ -2,7 +2,7 @@ using System.Globalization;
 using TemplateProcessor.Core.Processor;
 using TemplateProcessor.Core.TemplateStructureModels;
 
-namespace TemplateProcessor.Tests;
+namespace TemplateProcessor.Tests.Unit.Core;
 
 public class TemplateValueAccessorTests
 {

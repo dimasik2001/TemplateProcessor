@@ -2,7 +2,7 @@ using TemplateProcessor.Core.Parsers;
 using TemplateProcessor.Core.TemplateStructureModels;
 using TemplateProcessor.Core.Validators;
 
-namespace TemplateProcessor.Tests;
+namespace TemplateProcessor.Tests.Unit.Core;
 
 public class TemplateParserTests
 {

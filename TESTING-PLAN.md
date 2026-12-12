@@ -175,6 +175,32 @@ Unit-рівень на DOM аркуша (шаблон будує `TestWorkbook`,
 - Кілька аркушів; кілька рядків-колекцій у одному аркуші; збереження otочуючого тексту.
 - `Render(templatePath, outputPath)` — файловий варіант.
 
+## Структура тестового проєкту
+
+```
+TemplateProcessor.Tests/
+├── AssemblyInfo.cs                  # вимкнення паралелізації тестів
+├── Helpers/
+│   └── TestWorkbook.cs              # TestWorkbook, OpenWorkbook, ResultBook
+├── Unit/
+│   ├── Core/                        # групи 1–4
+│   │   ├── ValidatorTests.cs
+│   │   ├── TemplateDescriptorTests.cs
+│   │   ├── TemplateParserTests.cs
+│   │   └── TemplateValueAccessorTests.cs
+│   └── Excel/                       # групи 5–11
+│       ├── CellAddressTests.cs
+│       ├── CellRangeTests.cs
+│       ├── ExcelFormulaTests.cs
+│       ├── TextMeasurerTests.cs
+│       ├── ExcelSheetTests.cs
+│       ├── ExcelCellContentTests.cs
+│       └── ExcelHelperTests.cs
+└── Integration/                     # групи 12–13
+    ├── ReportBuilderTests.cs
+    └── TemplateEngineTests.cs
+```
+
 ## Підсумок (реалізовано)
 
 | Частина | Групи | Тести |
