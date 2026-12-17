@@ -409,6 +409,16 @@ internal sealed class ResultBook : IDisposable
             .ToArray();
     }
 
+    /// <summary>Перша перевірка даних і перше правило умовного форматування аркуша.</summary>
+    public (string Sqref, string Formula, string FormattingSqref, string FormattingFormula) Rules(string sheetName)
+    {
+        var worksheet = Worksheet(sheetName);
+        var validation = worksheet.Descendants<DataValidation>().First();
+        var formatting = worksheet.Elements<ConditionalFormatting>().First();
+        return (validation.SequenceOfReferences!.InnerText, validation.Formula1!.Text,
+            formatting.SequenceOfReferences!.InnerText, formatting.Descendants<Formula>().First().Text);
+    }
+
     public string VmlText(string sheetName)
     {
         var part = WorksheetPart(sheetName);

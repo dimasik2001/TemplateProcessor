@@ -257,6 +257,59 @@ public class NotesAndGroupsTests
         Assert.Equal("SUM(B1:B2)", book.Formula("Report", "B3"));
     }
 
+    [Theory]
+    [InlineData(0, "$B$9:$B$11", "B6", "A4>$B$9")]
+    [InlineData(3, "$B$12:$B$14", "B9", "A7>$B$12")]
+    public void FillDown_ValidationAndFormattingFormulasFollowRows(int rows, string listSource, string validatedCell, string ruleFormula)
+    {
+        var template = new TestWorkbook()
+            .AddSheet("Report",
+                ("A2", "{item}"),
+                ("B7", "Вибір"),
+                ("B10", "перший"),
+                ("B11", "другий"),
+                ("B12", "третій"))
+            .Build();
+        template = WithRules(template, "B7", "$B$10:$B$12", "A5", "A5>$B$10");
+
+        var result = ExcelReportBuilder.Build(template, builder => builder.FillDown("Report", "item",
+            Enumerable.Range(0, rows).Select(i => (IReadOnlyDictionary<string, object>)new Dictionary<string, object> { ["item"] = i }).ToList(),
+            true));
+
+        using var book = new ResultBook(result);
+        var (sqref, formula, formattingSqref, formattingFormula) = book.Rules("Report");
+        Assert.Equal(validatedCell, sqref);
+        Assert.Equal(listSource, formula);
+        Assert.Equal(ruleFormula.Split('>')[0], formattingSqref);
+        Assert.Equal(ruleFormula, formattingFormula);
+    }
+
+    private static byte[] WithRules(byte[] template, string validated, string listSource, string formatted, string formattingFormula)
+    {
+        var stream = new MemoryStream();
+        stream.Write(template, 0, template.Length);
+        using (var document = DocumentFormat.OpenXml.Packaging.SpreadsheetDocument.Open(stream, true))
+        {
+            var part = document.WorkbookPart!.WorksheetParts.First();
+            var worksheet = part.Worksheet;
+            var data = worksheet.GetFirstChild<DocumentFormat.OpenXml.Spreadsheet.SheetData>()!;
+            data.InsertAfterSelf(new DocumentFormat.OpenXml.Spreadsheet.DataValidations(
+                new DocumentFormat.OpenXml.Spreadsheet.DataValidation(new DocumentFormat.OpenXml.Spreadsheet.Formula1(listSource))
+                {
+                    Type = DocumentFormat.OpenXml.Spreadsheet.DataValidationValues.List,
+                    SequenceOfReferences = new DocumentFormat.OpenXml.ListValue<DocumentFormat.OpenXml.StringValue> { InnerText = validated }
+                })
+            { Count = 1 });
+             data.InsertAfterSelf(new DocumentFormat.OpenXml.Spreadsheet.ConditionalFormatting(
+                new DocumentFormat.OpenXml.Spreadsheet.ConditionalFormattingRule(
+                    new DocumentFormat.OpenXml.Spreadsheet.Formula(formattingFormula))
+                { Type = DocumentFormat.OpenXml.Spreadsheet.ConditionalFormatValues.Expression, Priority = 1 })
+            { SequenceOfReferences = new DocumentFormat.OpenXml.ListValue<DocumentFormat.OpenXml.StringValue> { InnerText = formatted } });
+           worksheet.Save();
+        }
+        return stream.ToArray();
+    }
+
     #endregion
 
     #region Групи

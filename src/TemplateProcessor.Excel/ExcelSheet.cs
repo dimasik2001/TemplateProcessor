@@ -243,6 +243,7 @@ namespace TemplateProcessor.Excel
 
         private void ShiftValidationsAndFormattingForDelete(int first, int count)
         {
+            RewriteRuleFormulas(formula => ExcelFormula.ShiftForDelete(formula, ExcelAxis.Rows, first, count));
             foreach (var validation in Worksheet.Descendants<Xl.DataValidation>().ToList())
             {
                 validation.SequenceOfReferences = ShiftAreasForDelete(validation.SequenceOfReferences, first, count);
@@ -397,6 +398,23 @@ namespace TemplateProcessor.Excel
             foreach (var formatting in Worksheet.Elements<Xl.ConditionalFormatting>())
             {
                 formatting.SequenceOfReferences = ShiftAreas(formatting.SequenceOfReferences, axis, after, count);
+            }
+            RewriteRuleFormulas(formula => ExcelFormula.ShiftForInsert(formula, axis, after, count, true));
+        }
+
+        /// <summary>
+        /// Формули джерел списків (перевірка даних) і правил умовного форматування: посилання на цей самий
+        /// аркуш зсуваються разом із рядками, інакше список «з'їжджає» на сусідні клітинки.
+        /// </summary>
+        private void RewriteRuleFormulas(Func<string, string> rewrite)
+        {
+            var formulas = Worksheet.Descendants<Xl.DataValidation>()
+                .SelectMany(validation => validation.ChildElements.OfType<OpenXmlLeafTextElement>())
+                .Concat(Worksheet.Elements<Xl.ConditionalFormatting>()
+                    .SelectMany(formatting => formatting.Descendants<Xl.Formula>()));
+            foreach (var formula in formulas.Where(f => !string.IsNullOrEmpty(f.Text)).ToList())
+            {
+                formula.Text = rewrite(formula.Text);
             }
         }
 
