@@ -27,6 +27,48 @@ namespace TemplateProcessor.Excel
         public ExcelSheet(WorksheetPart part)
         {
             _part = part;
+            ExpandSharedFormulas();
+        }
+
+        /// <summary>
+        /// Спільні формули (t="shared": повний текст лише в головній клітинці, решта посилаються на неї через si)
+        /// розгортаються у звичайні. Інакше копія рядка лишається без формул, а видалення рядка з головною
+        /// клітинкою ламає всю групу.
+        /// </summary>
+        private void ExpandSharedFormulas()
+        {
+            var shared = Data?.Descendants<Xl.Cell>()
+                .Where(cell => cell.CellFormula?.FormulaType?.Value == Xl.CellFormulaValues.Shared && cell.CellFormula.SharedIndex != null)
+                .ToList();
+            if (shared == null || shared.Count == 0)
+            {
+                return;
+            }
+            var masters = shared
+                .Where(cell => !string.IsNullOrEmpty(cell.CellFormula.Text))
+                .GroupBy(cell => cell.CellFormula.SharedIndex.Value)
+                .ToDictionary(group => group.Key, group => group.First());
+            foreach (var cell in shared)
+            {
+                var formula = cell.CellFormula;
+                Xl.Cell master;
+                if (!masters.TryGetValue(formula.SharedIndex.Value, out master))
+                {
+                    continue;
+                }
+                if (cell != master)
+                {
+                    var from = AddressOf(master);
+                    var to = AddressOf(cell);
+                    formula.Text = ExcelFormula.ExpandShared(master.CellFormula.Text, to.Column - from.Column, to.Row - from.Row);
+                }
+            }
+            foreach (var cell in shared.Where(c => masters.ContainsKey(c.CellFormula.SharedIndex.Value)))
+            {
+                cell.CellFormula.FormulaType = null;
+                cell.CellFormula.SharedIndex = null;
+                cell.CellFormula.Reference = null;
+            }
         }
 
         private Xl.Worksheet Worksheet => _part.Worksheet;

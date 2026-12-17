@@ -284,6 +284,80 @@ public class NotesAndGroupsTests
         Assert.Equal(ruleFormula, formattingFormula);
     }
 
+    [Fact]
+    public void FillDown_SharedFormulas_AreExpandedSoCopiesKeepFormulas()
+    {
+        var template = new TestWorkbook()
+            .AddSheet("Report", ("A1", "1"), ("A2", "{item}"), ("A3", "3"))
+            .AddSheet("Other", ("B1", "x"))
+            .WithFormula("Report", "C1", "A1*2+Other!B1")
+            .WithFormula("Report", "C2", "")
+            .WithFormula("Report", "C3", "")
+            .Build();
+        template = WithSharedFormula(template, "C1:C3", "C1", "C2", "C3");
+
+        var result = ExcelReportBuilder.Build(template, builder => builder.FillDown("Report", "item",
+            new List<IReadOnlyDictionary<string, object>>
+            {
+                new Dictionary<string, object> { ["item"] = 10 },
+                new Dictionary<string, object> { ["item"] = 20 }
+            }));
+
+        using var book = new ResultBook(result);
+        Assert.Equal("A1*2+Other!B1", book.Formula("Report", "C1"));
+        Assert.Equal("A2*2+Other!B2", book.Formula("Report", "C2"));
+        // Копія рядка-зразка, як і раніше, не зсуває посилання на інші аркуші (на відміну від розгортання).
+        Assert.Equal("A3*2+Other!B2", book.Formula("Report", "C3"));
+        Assert.Equal("A4*2+Other!B3", book.Formula("Report", "C4"));
+        Assert.Null(book.Cell("Report", "C4")!.CellFormula!.FormulaType);
+        Assert.True(book.ValidationErrors().Length == 0, string.Join("\n", book.ValidationErrors()));
+    }
+
+    [Fact]
+    public void FillDown_RemovingRowWithSharedFormulaMaster_KeepsFollowers()
+    {
+        var template = new TestWorkbook()
+            .AddSheet("Report", ("A1", "{item}"), ("A2", "2"), ("A3", "3"))
+            .WithFormula("Report", "C1", "A1*2")
+            .WithFormula("Report", "C2", "")
+            .WithFormula("Report", "C3", "")
+            .Build();
+        template = WithSharedFormula(template, "C1:C3", "C1", "C2", "C3");
+
+        var result = ExcelReportBuilder.Build(template, builder =>
+            builder.FillDown("Report", "item", new List<IReadOnlyDictionary<string, object>>(), true));
+
+        using var book = new ResultBook(result);
+        Assert.Equal("A1*2", book.Formula("Report", "C1"));
+        Assert.Equal("A2*2", book.Formula("Report", "C2"));
+    }
+
+    private static byte[] WithSharedFormula(byte[] template, string range, string master, params string[] cells)
+    {
+        var stream = new MemoryStream();
+        stream.Write(template, 0, template.Length);
+        using (var document = DocumentFormat.OpenXml.Packaging.SpreadsheetDocument.Open(stream, true))
+        {
+            var part = document.WorkbookPart!.WorksheetParts.First(p =>
+                p.Worksheet.Descendants<DocumentFormat.OpenXml.Spreadsheet.Cell>().Any(c => c.CellReference!.Value == master));
+            foreach (var cell in part.Worksheet.Descendants<DocumentFormat.OpenXml.Spreadsheet.Cell>().Where(c => c.CellReference!.Value == master || cells.Contains(c.CellReference!.Value)))
+            {
+                cell.CellFormula!.FormulaType = DocumentFormat.OpenXml.Spreadsheet.CellFormulaValues.Shared;
+                cell.CellFormula.SharedIndex = 0U;
+                if (cell.CellReference!.Value == master)
+                {
+                    cell.CellFormula.Reference = range;
+                }
+                else
+                {
+                    cell.CellFormula.Text = string.Empty;
+                }
+            }
+            part.Worksheet.Save();
+        }
+        return stream.ToArray();
+    }
+
     private static byte[] WithRules(byte[] template, string validated, string listSource, string formatted, string formattingFormula)
     {
         var stream = new MemoryStream();

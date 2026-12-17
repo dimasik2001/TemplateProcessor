@@ -20,6 +20,28 @@ namespace TemplateProcessor.Excel
             @"(?<![\w!'\.\$:])(\$?)([A-Z]{1,3})(\$?)(\d+)(?::(\$?)([A-Z]{1,3})(\$?)(\d+))?(?![\w\(!])",
             RegexOptions.Compiled);
 
+        // Те саме, але й посилання на інші аркуші ('Аркуш'!A1): так Excel зсуває спільні (shared) формули.
+        private static readonly Regex AnySheetCellReference = new Regex(
+            @"(?<![\w'\.\$:])(\$?)([A-Z]{1,3})(\$?)(\d+)(?::(\$?)([A-Z]{1,3})(\$?)(\d+))?(?![\w\(!])",
+            RegexOptions.Compiled);
+
+        /// <summary>
+        /// Текст клітинки спільної формули: формула головної клітинки, зсунута на відстань до клітинки.
+        /// </summary>
+        public static string ExpandShared(string masterFormula, int columnOffset, int rowOffset)
+        {
+            return AnySheetCellReference.Replace(masterFormula, match =>
+            {
+                var reference = ReadReference(match);
+                return new FormulaReference
+                {
+                    First = reference.First.MovedBy(columnOffset, rowOffset),
+                    Last = reference.Last.MovedBy(columnOffset, rowOffset),
+                    IsRange = reference.IsRange
+                }.ToString();
+            });
+        }
+
         public static string Copy(string formula, int columnOffset, int rowOffset)
         {
             return RewriteReferences(formula, reference => new FormulaReference
