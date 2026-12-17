@@ -237,26 +237,41 @@ namespace TemplateProcessor.Excel
             }
         }
 
+        /// <summary>
+        /// Автор приміток, які ставлять значення <see cref="ExcelCellValue"/>. Excel показує його жирним
+        /// першим рядком примітки. null або порожній — примітка без автора.
+        /// </summary>
+        public string NoteAuthor { get; set; }
+
         private void ReplaceKeys(ExcelSheet sheet, CellRange range, IReadOnlyDictionary<string, object> values)
         {
             var cells = sheet.Cells(range).ToList();
             foreach (var pair in values.Where(pair => pair.Value is IList))
             {
-                SpreadListOverKeyCells(cells, pair.Key, (IList)pair.Value);
+                SpreadListOverKeyCells(sheet, cells, pair.Key, (IList)pair.Value);
             }
             foreach (var cell in cells)
             {
-                _content.ReplaceKeys(cell, values);
+                ReplaceKeys(sheet, cell, values);
             }
         }
 
-        private void SpreadListOverKeyCells(IEnumerable<Xl.Cell> cells, string key, IList items)
+        private void ReplaceKeys(ExcelSheet sheet, Xl.Cell cell, IReadOnlyDictionary<string, object> values)
+        {
+            var note = _content.ReplaceKeys(cell, values);
+            if (note != null)
+            {
+                sheet.SetNote(ExcelSheet.AddressOf(cell), NoteAuthor, note);
+            }
+        }
+
+        private void SpreadListOverKeyCells(ExcelSheet sheet, IEnumerable<Xl.Cell> cells, string key, IList items)
         {
             var index = 0;
             foreach (var cell in cells.Where(c => _content.ContainsKey(c, key)))
             {
                 var item = index < items.Count ? items[index] : null;
-                _content.ReplaceKeys(cell, new Dictionary<string, object> { [key] = item });
+                ReplaceKeys(sheet, cell, new Dictionary<string, object> { [key] = item });
                 index++;
             }
         }
@@ -315,6 +330,17 @@ namespace TemplateProcessor.Excel
 
         public void FillDown(string sheetName, string anchorKey, IReadOnlyList<IReadOnlyDictionary<string, object>> rows)
         {
+            FillDown(sheetName, anchorKey, rows, false);
+        }
+
+        /// <summary>
+        /// Як <see cref="FillDown(string, string, IReadOnlyList{IReadOnlyDictionary{string, object}})"/>, але коли
+        /// рядків немає і <paramref name="removeTemplateRowWhenEmpty"/> = true, рядок-зразок видаляється, а все нижче
+        /// піднімається (діапазони формул стискаються).
+        /// </summary>
+        public void FillDown(string sheetName, string anchorKey, IReadOnlyList<IReadOnlyDictionary<string, object>> rows,
+            bool removeTemplateRowWhenEmpty)
+        {
             ExcelSheet sheet;
             CellAddress anchor;
             if (!TryFindKey(sheetName, anchorKey, out sheet, out anchor))
@@ -322,11 +348,103 @@ namespace TemplateProcessor.Excel
                 return;
             }
             var templateRow = anchor.Row;
+            if (rows.Count == 0 && removeTemplateRowWhenEmpty)
+            {
+                sheet.DeleteRow(templateRow);
+                ShiftDefinedNamesForDelete(sheetName, templateRow, 1);
+                return;
+            }
             sheet.InsertRowCopies(templateRow, rows.Count - 1);
             ShiftDefinedNames(sheetName, ExcelAxis.Rows, templateRow, rows.Count - 1);
             for (var index = 0; index < rows.Count; index++)
             {
                 ReplaceKeys(sheet, CellRange.Row(templateRow + index), rows[index]);
+            }
+        }
+
+        public void FillDownGroups(string sheetName, string anchorKey,
+            IReadOnlyList<IReadOnlyList<IReadOnlyDictionary<string, object>>> groups, IReadOnlyCollection<string> groupKeys)
+        {
+            FillDownGroups(sheetName, anchorKey, groups, groupKeys, false);
+        }
+
+        /// <summary>
+        /// Заповнює рядок-зразок групами рядків (наприклад, компанія і її власники). Клітинки з ключами
+        /// <paramref name="groupKeys"/> належать групі: значення береться з першого рядка групи, а клітинка
+        /// (разом зі своїм горизонтальним об'єднанням у рядку-зразку) об'єднується по всіх рядках групи.
+        /// Група без рядків займає один рядок.
+        /// </summary>
+        public void FillDownGroups(string sheetName, string anchorKey,
+            IReadOnlyList<IReadOnlyList<IReadOnlyDictionary<string, object>>> groups, IReadOnlyCollection<string> groupKeys,
+            bool removeTemplateRowWhenEmpty)
+        {
+            ExcelSheet sheet;
+            CellAddress anchor;
+            if (!TryFindKey(sheetName, anchorKey, out sheet, out anchor))
+            {
+                return;
+            }
+            var spans = GroupColumnSpans(sheet, anchor.Row, groupKeys);
+            var rows = new List<IReadOnlyDictionary<string, object>>();
+            var sizes = new List<int>();
+            foreach (var group in groups)
+            {
+                var groupRows = group.Count == 0 ? new[] { (IReadOnlyDictionary<string, object>)new Dictionary<string, object>() } : group.ToArray();
+                for (var index = 0; index < groupRows.Length; index++)
+                {
+                    rows.Add(index == 0 ? groupRows[0] : WithoutGroupValues(groupRows[index], groupKeys));
+                }
+                sizes.Add(groupRows.Length);
+            }
+            FillDown(sheetName, anchorKey, rows, removeTemplateRowWhenEmpty);
+            var start = anchor.Row;
+            foreach (var size in sizes)
+            {
+                foreach (var span in spans)
+                {
+                    sheet.Merge(CellRange.Between(span.First.Column, start, span.Last.Column, start + size - 1));
+                }
+                start += size;
+            }
+        }
+
+        private List<CellRange> GroupColumnSpans(ExcelSheet sheet, int row, IReadOnlyCollection<string> groupKeys)
+        {
+            var merges = sheet.MergedRanges();
+            var spans = new List<CellRange>();
+            foreach (var cell in sheet.Cells(CellRange.Row(row)).Where(c => groupKeys.Any(key => _content.ContainsKey(c, key))))
+            {
+                var address = ExcelSheet.AddressOf(cell);
+                var merge = merges.FirstOrDefault(range => range.Contains(address) && range.First.Row == row && range.Last.Row == row);
+                spans.Add(merge.Equals(default(CellRange)) ? new CellRange(address, address) : merge);
+            }
+            return spans;
+        }
+
+        private static IReadOnlyDictionary<string, object> WithoutGroupValues(IReadOnlyDictionary<string, object> row,
+            IReadOnlyCollection<string> groupKeys)
+        {
+            var values = row.ToDictionary(pair => pair.Key, pair => pair.Value);
+            foreach (var key in groupKeys)
+            {
+                values[key] = null;
+            }
+            return values;
+        }
+
+        private void ShiftDefinedNamesForDelete(string sheetName, int first, int count)
+        {
+            foreach (var definedName in DefinedNames())
+            {
+                foreach (var sheetPrefix in new[] { QuotedSheetName(sheetName) + "!", sheetName + "!" })
+                {
+                    var reference = new Regex(Regex.Escape(sheetPrefix) + @"(\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?)");
+                    definedName.Text = reference.Replace(definedName.Text, match =>
+                    {
+                        var shifted = ExcelFormula.ShiftForDelete(match.Groups[1].Value, ExcelAxis.Rows, first, count);
+                        return shifted == "#REF!" ? sheetPrefix + "#REF!" : sheetPrefix + shifted;
+                    });
+                }
             }
         }
 

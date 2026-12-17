@@ -191,6 +191,103 @@ namespace TemplateProcessor.Excel
             return copy;
         }
 
+        /// <summary>
+        /// Видаляє рядок і піднімає все, що нижче: клітинки, формули (діапазони стискаються, посилання на
+        /// видалений рядок стають #REF!), об'єднання, валідації, умовне форматування і примітки.
+        /// </summary>
+        public void DeleteRow(int row)
+        {
+            FindRow(row)?.Remove();
+            RemoveMergesInside(CellRange.Row(row));
+            RemoveNotesIn(row);
+            ShiftCellsForDelete(row, 1);
+            ShiftFormulasForDelete(row, 1);
+            ShiftMergesForDelete(row, 1);
+            ShiftValidationsAndFormattingForDelete(row, 1);
+            ShiftCommentsForDelete(row, 1);
+            Worksheet.SheetDimension = null;
+        }
+
+        private void ShiftCellsForDelete(int first, int count)
+        {
+            foreach (var row in Data.Elements<Xl.Row>().Where(r => r.RowIndex.Value > first))
+            {
+                row.RowIndex = (uint)(row.RowIndex.Value - count);
+                foreach (var cell in row.Elements<Xl.Cell>())
+                {
+                    cell.CellReference = AddressOf(cell).Offset(0, -count).ToString();
+                }
+            }
+        }
+
+        private void ShiftFormulasForDelete(int first, int count)
+        {
+            foreach (var cell in Data.Descendants<Xl.Cell>().Where(c => c.CellFormula != null))
+            {
+                var formula = cell.CellFormula;
+                if (!string.IsNullOrEmpty(formula.Text))
+                {
+                    formula.Text = ExcelFormula.ShiftForDelete(formula.Text, ExcelAxis.Rows, first, count);
+                }
+                if (formula.Reference != null)
+                {
+                    CellRange range;
+                    formula.Reference = CellRange.TryParse(formula.Reference.Value, out range)
+                        && range.TryShiftForDelete(ExcelAxis.Rows, first, count, out range)
+                        ? range.ToString()
+                        : null;
+                }
+                cell.CellValue = null;
+            }
+        }
+
+        private void ShiftValidationsAndFormattingForDelete(int first, int count)
+        {
+            foreach (var validation in Worksheet.Descendants<Xl.DataValidation>().ToList())
+            {
+                validation.SequenceOfReferences = ShiftAreasForDelete(validation.SequenceOfReferences, first, count);
+                if (validation.SequenceOfReferences != null && !validation.SequenceOfReferences.Items.Any())
+                {
+                    var list = validation.Parent as Xl.DataValidations;
+                    validation.Remove();
+                    if (list != null)
+                    {
+                        list.Count = (uint)list.Elements<Xl.DataValidation>().Count();
+                    }
+                }
+            }
+            foreach (var formatting in Worksheet.Elements<Xl.ConditionalFormatting>().ToList())
+            {
+                formatting.SequenceOfReferences = ShiftAreasForDelete(formatting.SequenceOfReferences, first, count);
+                if (formatting.SequenceOfReferences != null && !formatting.SequenceOfReferences.Items.Any())
+                {
+                    formatting.Remove();
+                }
+            }
+        }
+
+        private static ListValue<StringValue> ShiftAreasForDelete(ListValue<StringValue> areas, int first, int count)
+        {
+            if (areas == null)
+            {
+                return null;
+            }
+            var shifted = new List<StringValue>();
+            foreach (var area in areas.Items)
+            {
+                CellRange range;
+                if (!CellRange.TryParse(area.Value, out range))
+                {
+                    shifted.Add(new StringValue(area.Value));
+                }
+                else if (range.TryShiftForDelete(ExcelAxis.Rows, first, count, out range))
+                {
+                    shifted.Add(new StringValue(range.ToString()));
+                }
+            }
+            return new ListValue<StringValue>(shifted);
+        }
+
         #endregion
 
         #region Вставка колонок
@@ -344,6 +441,93 @@ namespace TemplateProcessor.Excel
                 if (CellRange.TryParse(merge.Reference.Value, out range))
                 {
                     merge.Reference = range.ShiftedForInsert(axis, after, count, false).ToString();
+                }
+            }
+        }
+
+        private void ShiftMergesForDelete(int first, int count)
+        {
+            foreach (var merge in MergedCells())
+            {
+                CellRange range;
+                if (!CellRange.TryParse(merge.Reference.Value, out range))
+                {
+                    continue;
+                }
+                if (range.TryShiftForDelete(ExcelAxis.Rows, first, count, out range) && !range.First.Equals(range.Last))
+                {
+                    merge.Reference = range.ToString();
+                }
+                else
+                {
+                    merge.Remove();
+                }
+            }
+            UpdateMergeCount();
+        }
+
+        private void RemoveMergesInside(CellRange area)
+        {
+            foreach (var merge in MergedCells())
+            {
+                CellRange range;
+                if (CellRange.TryParse(merge.Reference.Value, out range) && area.Contains(range))
+                {
+                    merge.Remove();
+                }
+            }
+            UpdateMergeCount();
+        }
+
+        /// <summary>
+        /// Об'єднує діапазон. Об'єднання, що лежать усередині нього (наприклад, F15:I15 у кожному рядку
+        /// групи), прибираються.
+        /// </summary>
+        public void Merge(CellRange range)
+        {
+            if (range.First.Equals(range.Last))
+            {
+                return;
+            }
+            RemoveMergesInside(range);
+            EnsureMergeList().Append(new Xl.MergeCell { Reference = range.ToString() });
+            UpdateMergeCount();
+        }
+
+        private Xl.MergeCells EnsureMergeList()
+        {
+            var list = Worksheet.Elements<Xl.MergeCells>().FirstOrDefault();
+            if (list != null)
+            {
+                return list;
+            }
+            list = new Xl.MergeCells();
+            OpenXmlElement previous = Data;
+            foreach (var element in Worksheet.ChildElements)
+            {
+                if (element is Xl.SheetCalculationProperties || element is Xl.SheetProtection || element is Xl.ProtectedRanges
+                    || element is Xl.Scenarios || element is Xl.AutoFilter || element is Xl.SortState
+                    || element is Xl.DataConsolidate || element is Xl.CustomSheetViews)
+                {
+                    previous = element;
+                }
+            }
+            previous.InsertAfterSelf(list);
+            return list;
+        }
+
+        private void UpdateMergeCount()
+        {
+            foreach (var list in Worksheet.Elements<Xl.MergeCells>().ToList())
+            {
+                var count = list.Elements<Xl.MergeCell>().Count();
+                if (count == 0)
+                {
+                    list.Remove();
+                }
+                else
+                {
+                    list.Count = (uint)count;
                 }
             }
         }
@@ -528,9 +712,296 @@ namespace TemplateProcessor.Excel
             }
         }
 
+        private void ShiftCommentsForDelete(int first, int count)
+        {
+            var commentList = _part.WorksheetCommentsPart?.Comments?.CommentList;
+            if (commentList != null)
+            {
+                foreach (var comment in commentList.Elements<Xl.Comment>())
+                {
+                    var address = CellAddress.Parse(comment.Reference.Value);
+                    if (address.Row > first)
+                    {
+                        comment.Reference = address.Offset(0, -count).ToString();
+                    }
+                }
+            }
+            foreach (var notes in _part.VmlDrawingParts)
+            {
+                ReplacePartText(notes, text => NoteShape.Replace(text, shape => ShiftNoteShapeForDelete(shape.Value, first, count)));
+            }
+            foreach (var threaded in _part.Parts.Select(p => p.OpenXmlPart).Where(IsThreadedComments).ToList())
+            {
+                ReplacePartText(threaded, text => ReferenceAttribute.Replace(text, match =>
+                {
+                    var address = CellAddress.Parse(match.Groups[1].Value);
+                    return address.Row > first ? $"ref=\"{address.Offset(0, -count)}\"" : match.Value;
+                }));
+            }
+        }
+
+        private static string ShiftNoteShapeForDelete(string shape, int first, int count)
+        {
+            var position = new Regex(@"<x:Row>(\d+)</x:Row>");
+            var match = position.Match(shape);
+            var zeroBasedToOneBased = 1;
+            if (!match.Success || int.Parse(match.Groups[1].Value) + zeroBasedToOneBased <= first)
+            {
+                return shape;
+            }
+            shape = position.Replace(shape, m => $"<x:Row>{int.Parse(m.Groups[1].Value) - count}</x:Row>");
+            return NoteAnchor.Replace(shape, m => $"<x:Anchor>{ShiftNoteAnchor(m.Groups[1].Value, ExcelAxis.Rows, -count)}</x:Anchor>");
+        }
+
+        /// <summary>Прибирає примітки (класичні) з клітинок рядка, який видаляється.</summary>
+        private void RemoveNotesIn(int row)
+        {
+            var commentList = _part.WorksheetCommentsPart?.Comments?.CommentList;
+            if (commentList != null)
+            {
+                foreach (var comment in commentList.Elements<Xl.Comment>().ToList())
+                {
+                    if (CellAddress.Parse(comment.Reference.Value).Row == row)
+                    {
+                        comment.Remove();
+                    }
+                }
+            }
+            foreach (var notes in _part.VmlDrawingParts)
+            {
+                ReplacePartText(notes, text => NoteShape.Replace(text, shape => NoteRow(shape.Value) == row - 1 ? string.Empty : shape.Value));
+            }
+        }
+
+        private static int? NoteRow(string shape)
+        {
+            if (!shape.Contains("ObjectType=\"Note\""))
+            {
+                return null;
+            }
+            var match = Regex.Match(shape, @"<x:Row>(\d+)</x:Row>");
+            return match.Success ? int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture) : (int?)null;
+        }
+
         private static bool IsThreadedComments(OpenXmlPart part)
         {
             return part.RelationshipType.EndsWith(ThreadedCommentRelationship, StringComparison.Ordinal);
+        }
+
+        #endregion
+
+        #region Нові примітки
+
+        private const string NoteShapeTypeId = "_x0000_t202";
+        private static readonly Regex ShapeNumber = new Regex(@"id=""_x0000_s(\d+)""", RegexOptions.Compiled);
+        private static readonly Regex IdMap = new Regex(@"<o:idmap\b[^>]*\bdata=""([^""]*)""", RegexOptions.Compiled);
+        private const int ShapesPerIdMapBlock = 1024;
+
+        /// <summary>
+        /// Ставить класичну примітку (Note) на клітинку: прихована, видно при наведенні. Якщо примітка на
+        /// клітинці вже є, її текст замінюється. Автор (якщо заданий) пишеться жирним першим рядком, як це робить Excel.
+        /// </summary>
+        public void SetNote(CellAddress address, string author, string text)
+        {
+            EnsureCell(address);
+            var comments = EnsureComments();
+            var reference = address.ToString();
+            var authorId = AuthorIndex(comments, author ?? string.Empty);
+            var commentText = BuildCommentText(author, text ?? string.Empty);
+            var list = comments.GetFirstChild<Xl.CommentList>();
+            var existing = list.Elements<Xl.Comment>().FirstOrDefault(c => c.Reference?.Value == reference);
+            if (existing != null)
+            {
+                existing.AuthorId = authorId;
+                existing.CommentText = commentText;
+                return;
+            }
+            list.Append(new Xl.Comment(commentText) { Reference = reference, AuthorId = authorId });
+            AddNoteShape(address);
+        }
+
+        private Xl.Comments EnsureComments()
+        {
+            var part = _part.WorksheetCommentsPart ?? _part.AddNewPart<WorksheetCommentsPart>();
+            if (part.Comments == null)
+            {
+                part.Comments = new Xl.Comments();
+            }
+            var comments = part.Comments;
+            if (comments.GetFirstChild<Xl.Authors>() == null)
+            {
+                comments.PrependChild(new Xl.Authors());
+            }
+            if (comments.GetFirstChild<Xl.CommentList>() == null)
+            {
+                comments.GetFirstChild<Xl.Authors>().InsertAfterSelf(new Xl.CommentList());
+            }
+            return comments;
+        }
+
+        private static uint AuthorIndex(Xl.Comments comments, string author)
+        {
+            var authors = comments.GetFirstChild<Xl.Authors>();
+            var index = authors.Elements<Xl.Author>().TakeWhile(a => a.Text != author).Count();
+            if (index == authors.Elements<Xl.Author>().Count())
+            {
+                authors.Append(new Xl.Author(author));
+            }
+            return (uint)index;
+        }
+
+        private static Xl.CommentText BuildCommentText(string author, string text)
+        {
+            var commentText = new Xl.CommentText();
+            if (!string.IsNullOrEmpty(author))
+            {
+                commentText.Append(NoteRun(author + ":", true));
+                text = "\n" + text;
+            }
+            commentText.Append(NoteRun(text, false));
+            return commentText;
+        }
+
+        private static Xl.Run NoteRun(string text, bool bold)
+        {
+            var properties = new Xl.RunProperties();
+            if (bold)
+            {
+                properties.Append(new Xl.Bold());
+            }
+            properties.Append(new Xl.FontSize { Val = 9 });
+            properties.Append(new Xl.Color { Indexed = 81U });
+            properties.Append(new Xl.RunFont { Val = "Tahoma" });
+            properties.Append(new Xl.RunPropertyCharSet { Val = 1 });
+            return new Xl.Run(properties, new Xl.Text(text) { Space = SpaceProcessingModeValues.Preserve });
+        }
+
+        private void AddNoteShape(CellAddress address)
+        {
+            var drawing = NotesDrawing();
+            ReplacePartText(drawing, text =>
+            {
+                if (!text.Contains("id=\"" + NoteShapeTypeId + "\""))
+                {
+                    text = InsertBeforeShapes(text, NoteShapeType());
+                }
+                var numbers = ShapeNumber.Matches(text).Cast<Match>().Select(m => int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)).ToList();
+                var number = numbers.Count > 0 ? numbers.Max() + 1 : FirstIdMapBlock(text) * ShapesPerIdMapBlock + 1;
+                var closing = text.LastIndexOf("</xml>", StringComparison.Ordinal);
+                return text.Insert(closing, NoteShapeXml(number, numbers.Count + 1, address));
+            });
+        }
+
+        private VmlDrawingPart NotesDrawing()
+        {
+            var legacy = Worksheet.GetFirstChild<Xl.LegacyDrawing>();
+            if (legacy?.Id?.Value != null && _part.GetPartById(legacy.Id.Value) is VmlDrawingPart existing)
+            {
+                return existing;
+            }
+            var drawing = _part.AddNewPart<VmlDrawingPart>();
+            var block = NextIdMapBlock();
+            using (var writer = new StreamWriter(drawing.GetStream(FileMode.Create, FileAccess.Write), new UTF8Encoding(false)))
+            {
+                writer.Write("<xml xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" " +
+                    "xmlns:x=\"urn:schemas-microsoft-com:office:excel\">\r\n" +
+                    $" <o:shapelayout v:ext=\"edit\">\r\n  <o:idmap v:ext=\"edit\" data=\"{block}\"/>\r\n </o:shapelayout>" +
+                    NoteShapeType() + "</xml>");
+            }
+            InsertLegacyDrawing(new Xl.LegacyDrawing { Id = _part.GetIdOfPart(drawing) });
+            return drawing;
+        }
+
+        private int NextIdMapBlock()
+        {
+            var workbook = _part.GetParentParts().OfType<WorkbookPart>().FirstOrDefault();
+            var drawings = workbook?.WorksheetParts.SelectMany(sheet => sheet.VmlDrawingParts)
+                ?? _part.VmlDrawingParts;
+            var used = new List<int> { 0 };
+            foreach (var drawing in drawings)
+            {
+                string text;
+                using (var reader = new StreamReader(drawing.GetStream(FileMode.Open, FileAccess.Read)))
+                {
+                    text = reader.ReadToEnd();
+                }
+                used.AddRange(IdMapBlocks(text));
+            }
+            return used.Max() + 1;
+        }
+
+        private static int FirstIdMapBlock(string text)
+        {
+            return IdMapBlocks(text).DefaultIfEmpty(1).First();
+        }
+
+        private static IEnumerable<int> IdMapBlocks(string text)
+        {
+            var match = IdMap.Match(text);
+            if (!match.Success)
+            {
+                return Enumerable.Empty<int>();
+            }
+            return match.Groups[1].Value.Split(',')
+                .Select(part => part.Trim())
+                .Where(part => part.Length > 0 && part.All(char.IsDigit))
+                .Select(part => int.Parse(part, CultureInfo.InvariantCulture))
+                .ToList();
+        }
+
+        private void InsertLegacyDrawing(Xl.LegacyDrawing legacy)
+        {
+            var next = Worksheet.ChildElements.FirstOrDefault(element =>
+                element is Xl.LegacyDrawingHeaderFooter || element is Xl.Picture || element is Xl.OleObjects
+                || element is Xl.Controls || element is Xl.WebPublishItems || element is Xl.TableParts
+                || element is Xl.WorksheetExtensionList);
+            if (next != null)
+            {
+                next.InsertBeforeSelf(legacy);
+            }
+            else
+            {
+                Worksheet.Append(legacy);
+            }
+        }
+
+        private static string InsertBeforeShapes(string text, string fragment)
+        {
+            var layoutEnd = text.IndexOf("</o:shapelayout>", StringComparison.Ordinal);
+            if (layoutEnd >= 0)
+            {
+                return text.Insert(layoutEnd + "</o:shapelayout>".Length, fragment);
+            }
+            var rootEnd = text.IndexOf('>', text.IndexOf("<xml", StringComparison.Ordinal));
+            return text.Insert(rootEnd + 1, fragment);
+        }
+
+        private static string NoteShapeType()
+        {
+            return "<v:shapetype id=\"" + NoteShapeTypeId + "\" coordsize=\"21600,21600\" o:spt=\"202\" " +
+                "path=\"m,l,21600r21600,l21600,xe\">\r\n  <v:stroke joinstyle=\"miter\"/>\r\n" +
+                "  <v:path gradientshapeok=\"t\" o:connecttype=\"rect\"/>\r\n </v:shapetype>";
+        }
+
+        private static string NoteShapeXml(int number, int zIndex, CellAddress address)
+        {
+            var row = address.Row - 1;
+            var column = address.Column - 1;
+            // (лівий стовпець, зсув, верхній рядок, зсув, правий стовпець, зсув, нижній рядок, зсув) — праворуч від клітинки
+            var anchor = string.Join(", ", column + 1, 15, row, 2, column + 4, 15, row + 6, 4);
+            return $"<v:shape id=\"_x0000_s{number}\" type=\"#{NoteShapeTypeId}\" " +
+                $"style='position:absolute;margin-left:0;margin-top:0;width:200pt;height:80pt;z-index:{zIndex};visibility:hidden' " +
+                "fillcolor=\"#ffffe1\" o:insetmode=\"auto\">\r\n" +
+                "  <v:fill color2=\"#ffffe1\"/>\r\n" +
+                "  <v:shadow on=\"t\" color=\"black\" obscured=\"t\"/>\r\n" +
+                "  <v:path o:connecttype=\"none\"/>\r\n" +
+                "  <v:textbox style='mso-direction-alt:auto'><div style='text-align:left'></div></v:textbox>\r\n" +
+                "  <x:ClientData ObjectType=\"Note\">\r\n" +
+                "   <x:MoveWithCells/>\r\n   <x:SizeWithCells/>\r\n" +
+                $"   <x:Anchor>{anchor}</x:Anchor>\r\n" +
+                "   <x:AutoFill>False</x:AutoFill>\r\n" +
+                $"   <x:Row>{row}</x:Row>\r\n   <x:Column>{column}</x:Column>\r\n" +
+                "  </x:ClientData>\r\n </v:shape>";
         }
 
         private static string ShiftNoteShape(string shape, ExcelAxis axis, int after, int count)

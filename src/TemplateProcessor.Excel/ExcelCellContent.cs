@@ -80,12 +80,16 @@ namespace TemplateProcessor.Excel
 
         #region Ключі
 
-        public void ReplaceKeys(Xl.Cell cell, IReadOnlyDictionary<string, object> values)
+        /// <summary>
+        /// Замінює ключі клітинки значеннями. Повертає текст примітки, яку треба поставити на клітинку
+        /// (значення <see cref="ExcelCellValue"/> з приміткою і непорожнім значенням), або null.
+        /// </summary>
+        public string ReplaceKeys(Xl.Cell cell, IReadOnlyDictionary<string, object> values)
         {
             var text = ReadTextWithKeys(cell);
             if (text == null)
             {
-                return;
+                return null;
             }
             var onlyKey = Key.Match(text);
             object value;
@@ -93,14 +97,34 @@ namespace TemplateProcessor.Excel
             {
                 Write(cell, value);
                 _filledCells.Add(cell);
-                return;
+                return NoteOf(value);
             }
-            var replaced = Key.Replace(text, match => values.TryGetValue(match.Groups[1].Value, out value) ? FormatAsText(value) : match.Value);
-            if (replaced != text)
+            var notes = new List<string>();
+            var replaced = Key.Replace(text, match =>
             {
-                Write(cell, replaced);
-                _filledCells.Add(cell);
+                if (!values.TryGetValue(match.Groups[1].Value, out value))
+                {
+                    return match.Value;
+                }
+                var note = NoteOf(value);
+                if (note != null)
+                {
+                    notes.Add(note);
+                }
+                return FormatAsText(value);
+            });
+            if (replaced == text)
+            {
+                return null;
             }
+            Write(cell, replaced);
+            _filledCells.Add(cell);
+            return notes.Count == 0 ? null : string.Join("\n\n", notes.Distinct());
+        }
+
+        private static string NoteOf(object value)
+        {
+            return value is ExcelCellValue cellValue && cellValue.HasNote ? cellValue.Note : null;
         }
 
         public void ClearKeys(Xl.Cell cell)
@@ -116,6 +140,7 @@ namespace TemplateProcessor.Excel
 
         private static string FormatAsText(object value)
         {
+            value = ExcelCellValue.Unwrap(value);
             if (value is DateTime date)
             {
                 return date.ToString(DateTextFormat, CultureInfo.InvariantCulture);
@@ -129,6 +154,7 @@ namespace TemplateProcessor.Excel
 
         public void Write(Xl.Cell cell, object value)
         {
+            value = ExcelCellValue.Unwrap(value);
             cell.CellValue = null;
             cell.InlineString = null;
             cell.DataType = null;

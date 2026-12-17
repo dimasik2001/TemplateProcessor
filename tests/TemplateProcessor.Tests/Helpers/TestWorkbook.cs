@@ -112,7 +112,7 @@ internal sealed class TestWorkbook
 
                 var worksheet = worksheetPart.Worksheet;
                 var data = worksheet.GetFirstChild<SheetData>()!;
-                worksheet.InsertBefore(new SheetViews(new SheetView()), data);
+                worksheet.InsertBefore(new SheetViews(new SheetView { WorkbookViewId = 0U }), data);
                 foreach (var cellSpec in spec.Cells)
                 {
                     AddCell(data, cellSpec, sharedStrings);
@@ -372,13 +372,69 @@ internal sealed class ResultBook : IDisposable
     public bool? FullCalculationOnLoad =>
         _document.WorkbookPart!.Workbook?.CalculationProperties?.FullCalculationOnLoad?.Value;
 
+    /// <summary>Примітки аркуша: адреса → текст (усі run-и разом, автор першим рядком).</summary>
+    public Dictionary<string, string> Notes(string sheetName)
+    {
+        return WorksheetPart(sheetName).WorksheetCommentsPart?.Comments?.CommentList?.Elements<Comment>()
+            .ToDictionary(comment => comment.Reference!.Value!, comment => comment.CommentText!.InnerText)
+            ?? new Dictionary<string, string>();
+    }
+
+    public string[] NoteAuthors(string sheetName)
+    {
+        return WorksheetPart(sheetName).WorksheetCommentsPart?.Comments?.Authors?.Elements<Author>()
+            .Select(author => author.Text).ToArray() ?? Array.Empty<string>();
+    }
+
+    /// <summary>Рядок і колонка (нуль-базовані) кожної VML-форми примітки аркуша.</summary>
+    public (int Row, int Column)[] NoteShapes(string sheetName)
+    {
+        var part = WorksheetPart(sheetName);
+        var legacy = part.Worksheet.GetFirstChild<LegacyDrawing>();
+        if (legacy?.Id?.Value == null)
+        {
+            return Array.Empty<(int, int)>();
+        }
+        string text;
+        using (var reader = new StreamReader(part.GetPartById(legacy.Id.Value).GetStream()))
+        {
+            text = reader.ReadToEnd();
+        }
+        return System.Text.RegularExpressions.Regex.Matches(text, @"<v:shape\b.*?</v:shape>", System.Text.RegularExpressions.RegexOptions.Singleline)
+            .Select(match => match.Value)
+            .Where(shape => shape.Contains("ObjectType=\"Note\""))
+            .Select(shape => (
+                int.Parse(System.Text.RegularExpressions.Regex.Match(shape, @"<x:Row>(\d+)</x:Row>").Groups[1].Value),
+                int.Parse(System.Text.RegularExpressions.Regex.Match(shape, @"<x:Column>(\d+)</x:Column>").Groups[1].Value)))
+            .ToArray();
+    }
+
+    public string VmlText(string sheetName)
+    {
+        var part = WorksheetPart(sheetName);
+        var legacy = part.Worksheet.GetFirstChild<LegacyDrawing>()!;
+        using var reader = new StreamReader(part.GetPartById(legacy.Id!.Value!).GetStream());
+        return reader.ReadToEnd();
+    }
+
+    /// <summary>Помилки схеми OpenXML (Excel відмовляється відкривати файли з такими помилками).</summary>
+    public string[] ValidationErrors()
+    {
+        var validator = new DocumentFormat.OpenXml.Validation.OpenXmlValidator();
+        return validator.Validate(_document).Select(error => $"{error.Part?.Uri} {error.Path?.XPath}: {error.Description}").ToArray();
+    }
+
     private Worksheet Worksheet(string sheetName)
+    {
+        return WorksheetPart(sheetName).Worksheet;
+    }
+
+    private WorksheetPart WorksheetPart(string sheetName)
     {
         var workbookPart = _document.WorkbookPart!;
         var sheet = workbookPart.Workbook!.Sheets!.Elements<Sheet>()
             .First(candidate => candidate.Name?.Value == sheetName);
-        var part = (WorksheetPart)workbookPart.GetPartById(sheet.Id!.Value!);
-        return part.Worksheet;
+        return (WorksheetPart)workbookPart.GetPartById(sheet.Id!.Value!);
     }
 
     public void Dispose()

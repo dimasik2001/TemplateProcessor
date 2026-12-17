@@ -80,6 +80,31 @@ namespace TemplateProcessor.Excel
             return new CellRange(First.Offset(columns, rows), Last.Offset(columns, rows));
         }
 
+        /// <summary>
+        /// Діапазон після видалення <paramref name="count"/> рядків/колонок, починаючи з <paramref name="first"/>.
+        /// false, якщо діапазон видалено повністю.
+        /// </summary>
+        public bool TryShiftForDelete(ExcelAxis axis, int first, int count, out CellRange shifted)
+        {
+            var last = first + count - 1;
+            var start = First.Coordinate(axis);
+            var end = Last.Coordinate(axis);
+            if (start >= first && end <= last)
+            {
+                shifted = this;
+                return false;
+            }
+            var newStart = start > last ? start - count : (start >= first ? first : start);
+            var newEnd = end > last ? end - count : (end >= first ? first - 1 : end);
+            shifted = new CellRange(WithCoordinate(First, axis, newStart), WithCoordinate(Last, axis, newEnd));
+            return true;
+        }
+
+        private static CellAddress WithCoordinate(CellAddress address, ExcelAxis axis, int value)
+        {
+            return axis == ExcelAxis.Rows ? new CellAddress(address.Column, value) : new CellAddress(value, address.Row);
+        }
+
         public CellRange ShiftedForInsert(ExcelAxis axis, int after, int count, bool growOverInsert)
         {
             var endsOnInsertLine = First.Coordinate(axis) <= after && Last.Coordinate(axis) == after;

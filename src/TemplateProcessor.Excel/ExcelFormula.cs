@@ -45,6 +45,29 @@ namespace TemplateProcessor.Excel
             });
         }
 
+        /// <summary>
+        /// Формула після видалення рядків/колонок: посилання нижче піднімаються, діапазони стискаються,
+        /// посилання, що повністю потрапили у видалене, стають #REF!.
+        /// </summary>
+        public static string ShiftForDelete(string formula, ExcelAxis axis, int first, int count)
+        {
+            return CellReference.Replace(formula, match =>
+            {
+                var reference = ReadReference(match);
+                CellRange shifted;
+                if (!new CellRange(reference.First.Address, reference.Last.Address).TryShiftForDelete(axis, first, count, out shifted))
+                {
+                    return "#REF!";
+                }
+                return new FormulaReference
+                {
+                    First = reference.First.At(shifted.First),
+                    Last = reference.Last.At(shifted.Last),
+                    IsRange = reference.IsRange
+                }.ToString();
+            });
+        }
+
         private static string RewriteReferences(string formula, Func<FormulaReference, FormulaReference> rewrite)
         {
             return CellReference.Replace(formula, match => rewrite(ReadReference(match)).ToString());
