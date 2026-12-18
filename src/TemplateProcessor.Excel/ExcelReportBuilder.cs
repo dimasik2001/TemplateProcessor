@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -278,41 +277,39 @@ namespace TemplateProcessor.Excel
 
         public void AutoFitColumns()
         {
-            using (var measurer = new TextMeasurer(_content.DefaultFont()))
+            var measurer = new TextMeasurer(_content.DefaultFont());
+            foreach (var sheet in _sheets.Values)
             {
-                foreach (var sheet in _sheets.Values)
+                var merged = sheet.MergedRanges();
+                var widths = new Dictionary<int, double>();
+                foreach (var cell in sheet.Cells(CellRange.Everything).Where(_content.WasFilled))
                 {
-                    var merged = sheet.MergedRanges();
-                    var widths = new Dictionary<int, double>();
-                    foreach (var cell in sheet.Cells(CellRange.Everything).Where(_content.WasFilled))
+                    var text = _content.DisplayText(cell);
+                    if (string.IsNullOrEmpty(text))
                     {
-                        var text = _content.DisplayText(cell);
-                        if (string.IsNullOrEmpty(text))
+                        continue;
+                    }
+                    var address = ExcelSheet.AddressOf(cell);
+                    var column = address.Column;
+                    var width = measurer.ColumnWidth(text, _content.FontOf(cell));
+                    var mergeIndex = merged.FindIndex(range => range.Contains(address));
+                    if (mergeIndex >= 0)
+                    {
+                        var range = merged[mergeIndex];
+                        column = range.Last.Column;
+                        for (var other = range.First.Column; other < range.Last.Column; other++)
                         {
-                            continue;
-                        }
-                        var address = ExcelSheet.AddressOf(cell);
-                        var column = address.Column;
-                        var width = measurer.ColumnWidth(text, _content.FontOf(cell));
-                        var mergeIndex = merged.FindIndex(range => range.Contains(address));
-                        if (mergeIndex >= 0)
-                        {
-                            var range = merged[mergeIndex];
-                            column = range.Last.Column;
-                            for (var other = range.First.Column; other < range.Last.Column; other++)
-                            {
-                                width -= sheet.ColumnWidth(other);
-                            }
-                        }
-                        width = Math.Min(MaxAutoFitWidth, width);
-                        double current;
-                        if (!widths.TryGetValue(column, out current) || width > current)
-                        {
-                            widths[column] = width;
+                            width -= sheet.ColumnWidth(other);
                         }
                     }
-                    sheet.WidenColumns(widths);
+                    width = Math.Min(MaxAutoFitWidth, width);
+                    double current;
+                    if (!widths.TryGetValue(column, out current) || width > current)
+                    {
+                        widths[column] = width;
+                    }
                 }
+                sheet.WidenColumns(widths);
             }
         }
 
