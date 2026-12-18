@@ -19,14 +19,14 @@ public class TextMeasurerTests
     [Fact]
     public void ColumnWidth_EmptyText_ReturnsPaddingWidth()
     {
-        using var measurer = new TextMeasurer(DefaultFont);
+        var measurer = new TextMeasurer(DefaultFont);
         Assert.True(measurer.ColumnWidth(string.Empty, DefaultFont) > 0);
     }
 
     [Fact]
     public void ColumnWidth_GrowsWithText()
     {
-        using var measurer = new TextMeasurer(DefaultFont);
+        var measurer = new TextMeasurer(DefaultFont);
         var shortWidth = measurer.ColumnWidth("ab", DefaultFont);
         var longWidth = measurer.ColumnWidth(new string('x', 80), DefaultFont);
         Assert.True(longWidth > shortWidth);
@@ -35,7 +35,7 @@ public class TextMeasurerTests
     [Fact]
     public void ColumnWidth_UsesLongestLine()
     {
-        using var measurer = new TextMeasurer(DefaultFont);
+        var measurer = new TextMeasurer(DefaultFont);
         var longest = new string('x', 40);
         Assert.Equal(
             measurer.ColumnWidth(longest, DefaultFont),
@@ -45,7 +45,7 @@ public class TextMeasurerTests
     [Fact]
     public void ColumnWidth_BoldTextIsNotNarrower()
     {
-        using var measurer = new TextMeasurer(DefaultFont);
+        var measurer = new TextMeasurer(DefaultFont);
         var text = new string('W', 40);
         var bold = measurer.ColumnWidth(text, new TextFont("Calibri", 11, true, false));
         var regular = measurer.ColumnWidth(text, DefaultFont);
@@ -53,10 +53,10 @@ public class TextMeasurerTests
     }
 
     [Fact]
-    public void Dispose_DoesNotThrow()
+    public void ColumnWidth_LargerFontIsWider()
     {
         var measurer = new TextMeasurer(DefaultFont);
-        measurer.ColumnWidth("тест", DefaultFont);
-        measurer.Dispose();
+        var text = "Звіт за рік";
+        Assert.True(measurer.ColumnWidth(text, new TextFont("Calibri", 16, false, false)) > measurer.ColumnWidth(text, DefaultFont));
     }
 }

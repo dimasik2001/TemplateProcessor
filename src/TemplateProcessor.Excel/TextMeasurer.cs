@@ -1,35 +1,27 @@
 ﻿using System;
-using System.Collections;
-using System.Collections.Generic;
-using System.Drawing;
-using System.Globalization;
-using System.IO;
 using System.Linq;
-using System.Text;
-using System.Text.RegularExpressions;
-using DocumentFormat.OpenXml;
-using DocumentFormat.OpenXml.Packaging;
-using Xl = DocumentFormat.OpenXml.Spreadsheet;
 
 namespace TemplateProcessor.Excel
 {
 
-    internal sealed class TextMeasurer : IDisposable
+    /// <summary>
+    /// Оцінює ширину колонки Excel за текстом без растеризації шрифту.
+    /// Ширини символів наближено взято з Calibri 11 (цифра ≈ 7 px) і масштабовано за розміром шрифту,
+    /// тому результат приблизний: назва шрифту не враховується.
+    /// </summary>
+    internal sealed class TextMeasurer
     {
         private const double ExcelCellPadding = 5;
         private const double SafetyPixels = 3;
+        private const double ReferenceFontSize = 11;
+        private const double ReferenceDigitWidth = 7;
+        private const double BoldFactor = 1.08;
 
-        private readonly Bitmap _bitmap = new Bitmap(1, 1);
-        private readonly Graphics _graphics;
-        private readonly StringFormat _format = (StringFormat)StringFormat.GenericTypographic.Clone();
-        private readonly Dictionary<TextFont, System.Drawing.Font> _fonts = new Dictionary<TextFont, System.Drawing.Font>();
         private readonly double _maxDigitWidth;
 
         public TextMeasurer(TextFont defaultFont)
         {
-            _graphics = Graphics.FromImage(_bitmap);
-            _graphics.PageUnit = GraphicsUnit.Pixel;
-            _maxDigitWidth = Math.Max(1, Math.Round("0123456789".Max(digit => Measure(digit.ToString(), defaultFont))));
+            _maxDigitWidth = Math.Max(1, Math.Round(ReferenceDigitWidth * Scale(defaultFont)));
         }
 
         public double ColumnWidth(string text, TextFont font)
@@ -38,36 +30,69 @@ namespace TemplateProcessor.Excel
             return Math.Ceiling((pixels + ExcelCellPadding + SafetyPixels) / _maxDigitWidth * 256) / 256;
         }
 
-        public void Dispose()
-        {
-            foreach (var font in _fonts.Values)
-            {
-                font.Dispose();
-            }
-            _format.Dispose();
-            _graphics.Dispose();
-            _bitmap.Dispose();
-        }
-
-        private double Measure(string text, TextFont font)
+        private static double Measure(string text, TextFont font)
         {
             if (string.IsNullOrEmpty(text))
             {
                 return 0;
             }
-            return _graphics.MeasureString(text, FontFor(font), PointF.Empty, _format).Width;
+            var pixels = text.Sum(CharWidth) * Scale(font);
+            return font.Bold ? pixels * BoldFactor : pixels;
         }
 
-        private System.Drawing.Font FontFor(TextFont font)
+        private static double Scale(TextFont font)
         {
-            System.Drawing.Font drawingFont;
-            if (!_fonts.TryGetValue(font, out drawingFont))
+            return font.Size > 0 ? font.Size / ReferenceFontSize : 1;
+        }
+
+        private static double CharWidth(char c)
+        {
+            switch (c)
             {
-                var style = (font.Bold ? FontStyle.Bold : FontStyle.Regular) | (font.Italic ? FontStyle.Italic : FontStyle.Regular);
-                drawingFont = new System.Drawing.Font(font.Name, (float)font.Size, style, GraphicsUnit.Point);
-                _fonts[font] = drawingFont;
+                case '\r':
+                    return 0;
+                case ' ': case 'i': case 'l': case 'j': case '.': case ',': case ':': case ';':
+                case '!': case '|': case '\'':
+                    return 3;
+                case 'f': case 't': case 'r': case 'I': case '(': case ')': case '[': case ']':
+                case '{': case '}': case '"': case '/': case '\\': case '-':
+                    return 4;
+                case 'm': case 'w':
+                    return 11;
+                case 'M': case 'W': case '%': case '@':
+                    return 13;
+                case 'ш': case 'щ': case 'ж': case 'ю': case 'м': case 'ы':
+                    return 10;
+                case 'Ш': case 'Щ': case 'Ж': case 'Ю': case 'М': case 'Ы':
+                    return 12;
             }
-            return drawingFont;
+            if (char.IsDigit(c) || (c >= 'a' && c <= 'z'))
+            {
+                return 7;
+            }
+            if (c >= 'A' && c <= 'Z')
+            {
+                return 8;
+            }
+            if (c >= '\u0400' && c <= '\u04FF')
+            {
+                return char.IsUpper(c) ? 9 : 7;
+            }
+            if (IsWide(c))
+            {
+                return 14;
+            }
+            return 8;
+        }
+
+        private static bool IsWide(char c)
+        {
+            return (c >= '\u1100' && c <= '\u115F')
+                || (c >= '\u2E80' && c <= '\uA4CF')
+                || (c >= '\uAC00' && c <= '\uD7A3')
+                || (c >= '\uF900' && c <= '\uFAFF')
+                || (c >= '\uFF00' && c <= '\uFF60')
+                || (c >= '\uFFE0' && c <= '\uFFE6');
         }
     }
 }
