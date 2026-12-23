@@ -145,7 +145,7 @@ namespace TemplateProcessor.Excel
             return cell;
         }
 
-        private Xl.Row EnsureRow(int index)
+        public Xl.Row EnsureRow(int index)
         {
             var existing = FindRow(index);
             if (existing != null)
@@ -615,7 +615,11 @@ namespace TemplateProcessor.Excel
 
         #region Ширини колонок
 
-        private const double DefaultColumnWidth = 8.43;
+        /// <summary>64 px: стандартна колонка на 8,43 символу Calibri 11 разом із полями, як її записує Excel.</summary>
+        private const double DefaultColumnWidth = 9.140625;
+
+        /// <summary>Ширина колонок, для яких у файлі немає власної.</summary>
+        public double StandardColumnWidth => Worksheet.SheetFormatProperties?.DefaultColumnWidth?.Value ?? DefaultColumnWidth;
 
         public List<CellRange> MergedRanges()
         {
@@ -634,8 +638,15 @@ namespace TemplateProcessor.Excel
         public double ColumnWidth(int column)
         {
             Xl.Column width;
-            var defaultWidth = Worksheet.SheetFormatProperties?.DefaultColumnWidth?.Value ?? DefaultColumnWidth;
-            return ReadColumnWidths().TryGetValue(column, out width) ? width.Width?.Value ?? defaultWidth : defaultWidth;
+            return ReadColumnWidths().TryGetValue(column, out width) ? width.Width?.Value ?? StandardColumnWidth : StandardColumnWidth;
+        }
+
+        /// <summary>Ширини колонок, описаних у файлі; прихована колонка має ширину 0.</summary>
+        public Dictionary<int, double> VisibleColumnWidths()
+        {
+            return ReadColumnWidths().ToDictionary(
+                pair => pair.Key,
+                pair => pair.Value.Hidden?.Value == true ? 0 : pair.Value.Width?.Value ?? StandardColumnWidth);
         }
 
         public void WidenColumns(IReadOnlyDictionary<int, double> requiredWidths)
@@ -648,7 +659,7 @@ namespace TemplateProcessor.Excel
             {
                 Worksheet.InsertBefore(new Xl.Columns(), Data);
             }
-            var defaultWidth = Worksheet.SheetFormatProperties?.DefaultColumnWidth?.Value ?? DefaultColumnWidth;
+            var defaultWidth = StandardColumnWidth;
             var widths = ReadColumnWidths();
             foreach (var pair in requiredWidths)
             {
@@ -745,6 +756,18 @@ namespace TemplateProcessor.Excel
                 && first.CustomWidth?.Value == second.CustomWidth?.Value
                 && first.OutlineLevel?.Value == second.OutlineLevel?.Value;
         }
+
+        #endregion
+
+        #region Висоти рядків
+
+        public IEnumerable<Xl.Row> Rows => Data.Elements<Xl.Row>();
+
+        /// <summary>Висота рядків, для яких у файлі немає власної, або null.</summary>
+        public double? StandardRowHeight => Worksheet.SheetFormatProperties?.DefaultRowHeight?.Value;
+
+        /// <summary>Стандартну висоту задано вручну, тож рядки без власної висоти Excel не підбирає.</summary>
+        public bool HasFixedStandardRowHeight => Worksheet.SheetFormatProperties?.CustomHeight?.Value == true;
 
         #endregion
 
