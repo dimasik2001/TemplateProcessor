@@ -24,6 +24,7 @@ namespace TemplateProcessor.Excel
         private readonly Xl.Stylesheet _stylesheet;
         private readonly List<string> _sharedStrings;
         private readonly Dictionary<uint, uint> _dateStyles = new Dictionary<uint, uint>();
+        private readonly Dictionary<uint, CellTextStyle> _textStyles = new Dictionary<uint, CellTextStyle>();
         private readonly HashSet<Xl.Cell> _filledCells = new HashSet<Xl.Cell>();
 
         public ExcelCellContent(WorkbookPart workbook)
@@ -240,6 +241,27 @@ namespace TemplateProcessor.Excel
             return ReadFont(fonts[fontId]);
         }
 
+        public CellTextStyle TextStyleOf(Xl.Cell cell)
+        {
+            var index = cell.StyleIndex?.Value ?? 0;
+            CellTextStyle style;
+            if (!_textStyles.TryGetValue(index, out style))
+            {
+                var format = CellFormatOf(cell);
+                var alignment = format?.Alignment;
+                style = new CellTextStyle(FontOf(cell), alignment?.WrapText?.Value ?? false, (int)(alignment?.Indent?.Value ?? 0),
+                    NumberFormatCode(format?.NumberFormatId?.Value ?? 0));
+                _textStyles[index] = style;
+            }
+            return style;
+        }
+
+        public bool IsText(Xl.Cell cell)
+        {
+            var type = cell.DataType?.Value;
+            return type == Xl.CellValues.InlineString || type == Xl.CellValues.SharedString || type == Xl.CellValues.String;
+        }
+
         private static TextFont ReadFont(Xl.Font font)
         {
             return new TextFont(
@@ -255,12 +277,11 @@ namespace TemplateProcessor.Excel
             {
                 return null;
             }
-            var type = cell.DataType?.Value;
-            if (type == Xl.CellValues.InlineString || type == Xl.CellValues.SharedString || type == Xl.CellValues.String)
+            if (IsText(cell))
             {
                 return ReadText(cell);
             }
-            if (type == Xl.CellValues.Boolean)
+            if (cell.DataType?.Value == Xl.CellValues.Boolean)
             {
                 return "FALSE";
             }
@@ -270,27 +291,14 @@ namespace TemplateProcessor.Excel
             {
                 return raw;
             }
-            var formatId = CellFormatOf(cell)?.NumberFormatId?.Value ?? 0;
-            if (IsDateFormat(formatId))
-            {
-                return DateTextFormat;
-            }
-            var formatCode = NumberFormatCode(formatId);
-            if (formatId == 9 || formatId == 10 || formatCode.Contains("%"))
-            {
-                return (number * 100).ToString("0.00", CultureInfo.InvariantCulture) + "%";
-            }
-            if (formatId == 0)
-            {
-                return number.ToString(CultureInfo.InvariantCulture);
-            }
-            return number.ToString("#,##0.00", CultureInfo.InvariantCulture);
+            return ExcelNumberFormat.Format(number, TextStyleOf(cell).NumberFormat);
         }
 
         private string NumberFormatCode(uint numberFormatId)
         {
-            return _stylesheet?.NumberingFormats?.Elements<Xl.NumberingFormat>()
-                .FirstOrDefault(format => format.NumberFormatId?.Value == numberFormatId)?.FormatCode?.Value ?? string.Empty;
+            var custom = _stylesheet?.NumberingFormats?.Elements<Xl.NumberingFormat>()
+                .FirstOrDefault(format => format.NumberFormatId?.Value == numberFormatId)?.FormatCode?.Value;
+            return string.IsNullOrEmpty(custom) ? ExcelNumberFormat.BuiltInCode(numberFormatId) : custom;
         }
 
         private Xl.CellFormat CellFormatOf(Xl.Cell cell)

@@ -44,6 +44,24 @@ internal sealed class TestWorkbook
         return this;
     }
 
+    public TestWorkbook WithStyle(string sheetName, string reference, uint styleIndex)
+    {
+        Sheet(sheetName).Styles[reference] = styleIndex;
+        return this;
+    }
+
+    public TestWorkbook WithRowHeight(string sheetName, uint row, double height, bool custom = true)
+    {
+        Sheet(sheetName).RowHeights[row] = (height, custom);
+        return this;
+    }
+
+    public TestWorkbook WithColumnWidth(string sheetName, uint column, double width, bool hidden = false)
+    {
+        Sheet(sheetName).ColumnWidths[column] = (width, hidden);
+        return this;
+    }
+
     public TestWorkbook WithHiddenSheet(string sheetName)
     {
         Sheet(sheetName).State = SheetStateValues.Hidden;
@@ -89,7 +107,7 @@ internal sealed class TestWorkbook
             {
                 var stylesPart = workbookPart.AddNewPart<WorkbookStylesPart>();
                 var stylesheet = new Stylesheet();
-                stylesheet.Fonts = new Fonts(new Font(new FontName { Val = new StringValue("Calibri") }, new FontSize { Val = 11 }));
+                stylesheet.Fonts = new Fonts(new Font(new FontSize { Val = 11 }, new FontName { Val = new StringValue("Calibri") }));
                 stylesheet.CellFormats = new CellFormats(new CellFormat { NumberFormatId = 0, FontId = 0 }) { Count = 1 };
                 _customizeStylesheet(stylesheet);
                 stylesPart.Stylesheet = stylesheet;
@@ -116,6 +134,27 @@ internal sealed class TestWorkbook
                 foreach (var cellSpec in spec.Cells)
                 {
                     AddCell(data, cellSpec, sharedStrings);
+                }
+                foreach (var cell in data.Descendants<Cell>().Where(cell => spec.Styles.ContainsKey(cell.CellReference!.Value!)))
+                {
+                    cell.StyleIndex = spec.Styles[cell.CellReference!.Value!];
+                }
+                foreach (var row in data.Elements<Row>().Where(row => spec.RowHeights.ContainsKey(row.RowIndex!.Value)))
+                {
+                    var (height, custom) = spec.RowHeights[row.RowIndex!.Value];
+                    row.Height = height;
+                    row.CustomHeight = custom ? true : null;
+                }
+                if (spec.ColumnWidths.Count > 0)
+                {
+                    worksheet.InsertBefore(new Columns(spec.ColumnWidths.Select(pair => new Column
+                    {
+                        Min = pair.Key,
+                        Max = pair.Key,
+                        Width = pair.Value.Width,
+                        Hidden = pair.Value.Hidden ? true : null,
+                        CustomWidth = true
+                    })), data);
                 }
                 if (spec.Merges.Count > 0)
                 {
@@ -196,6 +235,9 @@ internal sealed class TestWorkbook
         public string Name { get; }
         public List<CellSpec> Cells { get; } = new();
         public List<string> Merges { get; } = new();
+        public Dictionary<string, uint> Styles { get; } = new();
+        public Dictionary<uint, (double Height, bool Custom)> RowHeights { get; } = new();
+        public SortedDictionary<uint, (double Width, bool Hidden)> ColumnWidths { get; } = new();
         public SheetStateValues? State { get; set; }
     }
 
@@ -350,6 +392,13 @@ internal sealed class ResultBook : IDisposable
             }
         }
         return null;
+    }
+
+    /// <summary>Записана у файлі висота рядка; null — Excel підбирає її сам.</summary>
+    public (double? Height, bool Custom) RowHeight(string sheetName, uint index)
+    {
+        var row = Worksheet(sheetName).GetFirstChild<SheetData>()!.Elements<Row>().FirstOrDefault(row => row.RowIndex?.Value == index);
+        return (row?.Height?.Value, row?.CustomHeight?.Value ?? false);
     }
 
     public string[] MergedRanges(string sheetName)

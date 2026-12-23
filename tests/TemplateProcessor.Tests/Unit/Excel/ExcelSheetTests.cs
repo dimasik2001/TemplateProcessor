@@ -194,7 +194,7 @@ public class ExcelSheetTests
         using var book = new OpenWorkbook(template);
         var sheet = new ExcelSheet(book.WorksheetPart);
 
-        Assert.Equal(8.43, sheet.ColumnWidth(1));
+        Assert.Equal(9.140625, sheet.ColumnWidth(1));
     }
 
     [Fact]
@@ -207,7 +207,7 @@ public class ExcelSheetTests
 
         Assert.Equal(20, sheet.ColumnWidth(1));
         Assert.Equal(20, sheet.ColumnWidth(2));
-        Assert.Equal(8.43, sheet.ColumnWidth(3));
+        Assert.Equal(9.140625, sheet.ColumnWidth(3));
     }
 
     [Fact]

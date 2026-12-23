@@ -9,6 +9,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="FontMetrics.bin" LogicalName="TemplateProcessor.Excel.FontMetrics.bin" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\TemplateProcessor.Core\TemplateProcessor.Core.csproj" />
   </ItemGroup>
 

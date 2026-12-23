@@ -294,7 +294,7 @@ public class ExcelCellContentTests
         cell.StyleIndex = 1;
         content.Write(cell, 0.1234m);
 
-        Assert.Equal("12.34%", content.DisplayText(cell));
+        Assert.Equal("12%", content.DisplayText(cell));
     }
 
     [Fact]
@@ -313,7 +313,7 @@ public class ExcelCellContentTests
         cell.StyleIndex = 1;
         content.Write(cell, 0.5m);
 
-        Assert.Equal("50.00%", content.DisplayText(cell));
+        Assert.Equal("50.0%", content.DisplayText(cell));
     }
 
     [Fact]
@@ -327,7 +327,7 @@ public class ExcelCellContentTests
         cell.StyleIndex = 1;
         content.Write(cell, 45000m);
 
-        Assert.Equal("dd.MM.yyyy", content.DisplayText(cell));
+        Assert.Equal("15.03.2023", content.DisplayText(cell));
     }
 
     [Fact]
@@ -337,7 +337,7 @@ public class ExcelCellContentTests
             .WithStylesheet(stylesheet =>
             {
                 stylesheet.NumberingFormats = new Xl.NumberingFormats(
-                    new Xl.NumberingFormat { NumberFormatId = 201, FormatCode = "dd MMM yyyy" });
+                    new Xl.NumberingFormat { NumberFormatId = 201, FormatCode = "dd.MM.yyyy" });
                 AppendCellFormat(stylesheet, 201);
             }).Build();
         using var book = new OpenWorkbook(template);
@@ -346,17 +346,17 @@ public class ExcelCellContentTests
         cell.StyleIndex = 1;
         content.Write(cell, 45000m);
 
-        Assert.Equal("dd.MM.yyyy", content.DisplayText(cell));
+        Assert.Equal("15.03.2023", content.DisplayText(cell));
     }
 
     [Fact]
-    public void DisplayText_OtherCustomFormat_UsesThousandsFormat()
+    public void DisplayText_CustomFormat_UsesItsCode()
     {
         var template = new TestWorkbook().AddSheet("Sheet", ("A1", "x"))
             .WithStylesheet(stylesheet =>
             {
                 stylesheet.NumberingFormats = new Xl.NumberingFormats(
-                    new Xl.NumberingFormat { NumberFormatId = 202, FormatCode = "0.00" });
+                    new Xl.NumberingFormat { NumberFormatId = 202, FormatCode = "#,##0.00\\ \"грн\"" });
                 AppendCellFormat(stylesheet, 202);
             }).Build();
         using var book = new OpenWorkbook(template);
@@ -365,7 +365,7 @@ public class ExcelCellContentTests
         cell.StyleIndex = 1;
         content.Write(cell, 1234.5m);
 
-        Assert.Equal("1,234.50", content.DisplayText(cell));
+        Assert.Equal("1,234.50 грн", content.DisplayText(cell));
     }
 
     [Fact]

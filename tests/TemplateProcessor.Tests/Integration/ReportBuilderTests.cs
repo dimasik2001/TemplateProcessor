@@ -1,3 +1,4 @@
+using DocumentFormat.OpenXml.Spreadsheet;
 using System.Globalization;
 using TemplateProcessor.Excel;
 using TemplateProcessor.Tests.Helpers;
@@ -784,6 +785,29 @@ public class ReportBuilderTests
         var width = book.ColumnWidth("Report", 2);
         Assert.NotNull(width);
         Assert.True(width > 8.43, $"Column width is {width}");
+    }
+
+    [Fact]
+    public void AutoFitColumns_CountsCaptionOfNumberFormat()
+    {
+        double WidthFor(string formatCode)
+        {
+            var template = new TestWorkbook().AddSheet("Report", ("A1", "{sum}")).WithStyle("Report", "A1", 1)
+                .WithStylesheet(stylesheet =>
+                {
+                    stylesheet.NumberingFormats = new NumberingFormats(new NumberingFormat { NumberFormatId = 200, FormatCode = formatCode });
+                    stylesheet.CellFormats!.Append(new CellFormat { NumberFormatId = 200, FontId = 0 });
+                }).Build();
+            using var book = new ResultBook(ExcelReportBuilder.Build(template, builder =>
+            {
+                builder.ReplaceKeys(new Dictionary<string, object> { ["sum"] = 1234567.89m });
+                builder.AutoFitColumns();
+            }));
+            return book.ColumnWidth("Report", 1)!.Value;
+        }
+
+        // « грн» у Calibri 11 — 3 + 6 + 8 + 8 px, ширина одиниці — 7 px.
+        Assert.Equal(25 / 7.0, WidthFor("#,##0.00\\ \"грн\"") - WidthFor("#,##0.00"), 0.3);
     }
 
     [Fact]

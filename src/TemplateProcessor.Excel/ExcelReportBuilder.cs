@@ -275,6 +275,9 @@ namespace TemplateProcessor.Excel
             }
         }
 
+        /// <summary>
+        /// Розширює колонки під текст заповнених клітинок (не більше ніж до 100 символів). Колонки не звужуються.
+        /// </summary>
         public void AutoFitColumns()
         {
             var measurer = new TextMeasurer(_content.DefaultFont());
@@ -291,7 +294,8 @@ namespace TemplateProcessor.Excel
                     }
                     var address = ExcelSheet.AddressOf(cell);
                     var column = address.Column;
-                    var width = measurer.ColumnWidth(text, _content.FontOf(cell));
+                    var style = _content.TextStyleOf(cell);
+                    var width = measurer.ColumnWidth(text, style.Font, style.Indent);
                     var mergeIndex = merged.FindIndex(range => range.Contains(address));
                     if (mergeIndex >= 0)
                     {
@@ -310,6 +314,20 @@ namespace TemplateProcessor.Excel
                     }
                 }
                 sheet.WidenColumns(widths);
+            }
+        }
+
+        /// <summary>
+        /// Підбирає висоту рядків із заповненими клітинками, зокрема об'єднаними. Текст переноситься лише там, де
+        /// в шаблоні ввімкнено «Перенести текст». Задана вручну висота лишається, якщо тексту її вистачає.
+        /// Викликайте після заповнення і після <see cref="AutoFitColumns"/>: висота залежить від ширини колонок.
+        /// </summary>
+        public void AutoFitRows()
+        {
+            var measurer = new TextMeasurer(_content.DefaultFont());
+            foreach (var sheet in _sheets.Values)
+            {
+                new RowHeightFitter(sheet, _content, measurer).Fit();
             }
         }
 
